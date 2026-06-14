@@ -88,14 +88,24 @@ const SECURITY_HEADERS = [
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
-  // Emit a self-contained server bundle (.next/standalone) for the Docker
-  // runtime stage — no need to ship node_modules or run `next start`.
-  output: "standalone",
-  // This app lives in apps/web inside an npm-workspaces monorepo. Point the
-  // standalone file tracer at the REPO ROOT (two levels up) so it follows and
-  // includes the linked @ratesassist/* workspace packages; without this Next
-  // infers the root from the lockfile and can miss hoisted workspace deps.
-  outputFileTracingRoot: path.join(__dirname, "../../"),
+  // Standalone output (.next/standalone) is OPT-IN via RA_STANDALONE=1.
+  //
+  // It is only correct for the Docker/AWS-ECS image (the Dockerfile sets the
+  // flag + copies the traced tree). On Railway/Nixpacks it is actively
+  // harmful: in this npm-workspaces monorepo the standalone trace omits
+  // node_modules (the linked @ratesassist/* deps + their transitive deps are
+  // hoisted/symlinked and the tracer drops them), producing a server.js that
+  // cannot boot — and `next start` does not serve a standalone build at all,
+  // so the container fails its healthcheck. Default OFF so the normal `.next`
+  // + `next start` path (the proven Railway pilot path) just works.
+  ...(process.env.RA_STANDALONE === "1"
+    ? {
+        output: "standalone",
+        // Point the file tracer at the REPO ROOT so it follows the linked
+        // @ratesassist/* workspace packages.
+        outputFileTracingRoot: path.join(__dirname, "../../"),
+      }
+    : {}),
   async headers() {
     return [
       {
